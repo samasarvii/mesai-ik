@@ -26,6 +26,9 @@ const skyOf = (c, day, size = 17) => skyGlyph(c === 0 ? "clear" : c <= 2 ? "part
 
 // Kıyafet kuralları, hissedilen sıcaklığa (°C) göre. long: cümle, short: tek kelime.
 const WEAR = [[0, "Kalın mont, bere ve eldiven", "Kalın mont"], [7, "Kalın mont ve atkı", "Kalın mont"], [12, "Mont ve kazak", "Mont"], [17, "Ceket ya da hırka", "Ceket"], [22, "İnce kazak ya da gömlek", "İnce kat"], [27, "Tişört", "Tişört"], [99, "İnce, açık renk giysi", "Tişört"]];
+// Her kıyafet düzeyi için çizilen parçalar.
+const DRESS = { 0: ["beanie", "hoodie", "pants", "boot"], 7: ["hoodie", "pants", "boot"], 12: ["hoodie", "pants", "sneaker"], 17: ["shirt-folded", "pants", "sneaker"], 22: ["t-shirt", "pants", "sneaker"], 27: ["t-shirt", "sneaker", "sunglasses"], 99: ["t-shirt", "sunglasses", "sneaker"] };
+const NAMES = { beanie: "Bere", hoodie: "Kalın üst", pants: "Pantolon", boot: "Bot", sneaker: "Spor ayakkabı", "shirt-folded": "Gömlek", "t-shirt": "Tişört", sunglasses: "Güneş gözlüğü", umbrella: "Şemsiye", snowflake: "Kar" };
 const wear = feel => WEAR.find(([max]) => feel <= max) ?? WEAR[WEAR.length - 1];
 // Yanına alınacaklar: şemsiye, bot, rüzgarlık, katman.
 const extras = (hours, codes) => { const out = [], rain = Math.max(0, ...hours.map(h => h.rain ?? 0)), wind = Math.max(0, ...hours.map(h => h.wind ?? 0)), f = hours.map(h => h.feel);
@@ -68,30 +71,32 @@ widget = {
     const hourOf = ms => +formatOf("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: w.zone ?? ctx.timeZone }).format(new Date(ms)), late = hourOf(ctx.now) >= 18 && w.days[1];
     const span = late ? w.hours.filter(h => h.at >= w.days[1].at + 7 * 3600000 && h.at <= w.days[1].at + 19 * 3600000) : w.hours.filter(h => h.at >= ctx.now - 3600000 && h.at <= ctx.now + 12 * 3600000);
     const use = span.length ? span : w.hours.slice(0, 12), coldest = Math.min(...use.map(h => h.feel)), [, long, short] = wear(coldest), take = extras(use, use.map(h => h.code));
+    const pieces = [...DRESS[wear(coldest)[0]], ...(take.some(x => x[0] === "umbrella") ? ["umbrella"] : [])];
+    // Kıyafetin resmi: en çok 3 (küçük, orta) ya da 5 parça, 28 pt.
+    const kit = (max, o = {}) => HStack({ spacing: 4, ...o }, (pieces.length > max ? [...pieces.slice(0, max - 1), pieces[pieces.length - 1]] : pieces).map(n => Icon(n, { font: 28, style: "duotone", color: INK, fill: SUN, label: NAMES[n] })));
     const when = late ? "Yarın için" : "Bugün için", feel = fresh ? at.feel : w.feel, temp = fresh ? at.temp : w.temp;
     const now = hero(ctx.state.place || "Burada", deg(temp), f === "medium" ? 28 : 34), feltLine = "Hissedilen " + deg(feel);
     const chips = take.length ? HStack({ spacing: 12, ...LEFT }, take.map(([icon, label]) => HStack({ spacing: 6 }, Icon(icon, { font: 17, color: SUN, weight: "semibold" }), t(label, 15, "semibold", { fixedSize: true })))) : null;
     const outfit = (size, lines) => VStack({ align: "leading", spacing: 6, ...LEFT }, second(when, 15), t(long, size, "bold", { lineLimit: lines, accentable: true }));
     if (f === "small") return VStack({ ...base, align: "leading", spacing: 0 }, HStack({ align: "top", ...LEFT }, now, Spacer({ minLength: 0 }), skyOf(code, day, 20)), Spacer({ minLength: 0 }),
-      second(when, 15), t(take.length ? short + " · " + (take[0][1].split(" ")[0]) : short, 17, "bold", { lineLimit: 2, minScale: 0.9 }));
+      kit(3), Spacer({ height: 4 }), t((late ? "Yarın: " : "") + short, 17, "bold", { lineLimit: 1, minScale: 0.8 }));
     const hour = ms => formatOf(ctx.locale, { hour: "numeric", hour12: ctx.units.hours === 12, timeZone: w.zone ?? ctx.timeZone }).format(new Date(ms)).replace(" ", "");
     const next = w.hours.filter(h => h.at > ctx.now).slice(0, 6), size = 13;
     const strip = HStack({ spacing: 0, maxWidth: "infinity" }, next.map((h, i) => [i ? Spacer({ minLength: 0 }) : null, VStack({ spacing: xl ? 6 : 2, width: 38 },
       second(hour(h.at), size, { fixedSize: true }), ZStack({ height: 21 }, skyOf(h.code, h.day)), t(num(h.temp), size, "semibold", { ...digits, fixedSize: true }))]));
-    if (f === "medium") return VStack({ ...base, align: "leading", spacing: 0 },
-      HStack({ align: "top", spacing: 12, ...LEFT }, VStack({ align: "leading", spacing: 2, width: 112 }, second(ctx.state.place || "Burada", 15),
-          HStack({ spacing: 8 }, t(deg(temp), 28, "bold", { contentTransition: "numericText", accentable: true, fixedSize: true }), skyOf(code, day, 24)), second(word(code), 15, { minScale: 0.9 })),
-        VStack({ align: "leading", spacing: 6, ...LEFT }, VStack({ align: "leading", spacing: 6, ...LEFT }, second(when, 15), t(long, 15, "bold", { lineLimit: 3, accentable: true })),
-          take.length ? HStack({ spacing: 6 }, Icon(take[0][0], { font: 17, color: SUN, weight: "semibold" }), t(take[0][1], 15, "semibold", { fixedSize: true })) : null), again));
+    if (f === "medium") return VStack({ ...base, align: "leading", spacing: 8 },
+      HStack({ align: "top", spacing: 12, ...LEFT }, VStack({ align: "leading", spacing: 2, ...LEFT }, second(ctx.state.place || "Burada", 15), t(deg(temp), 28, "bold", { contentTransition: "numericText", accentable: true })),
+        kit(3, { padding: { top: 6 } }), again), Spacer({ minLength: 0 }),
+      VStack({ align: "leading", spacing: 8, ...LEFT }, second(when + " · " + word(code).toLowerCase(), 15), t(long, 15, "bold", { lineLimit: 2 })));
     // Büyük: üstte sıcaklık ve öneri, sonra saatler, sonra her gün için ne giyileceği.
-    const today = w.days.filter(d => d.at <= ctx.now).pop() ?? w.days[0], days = w.days.filter(d => d.at > today.at + (late ? 86400000 : 0)), n = Math.min(days.length, xl ? 7 : 3);
+    const today = w.days.filter(d => d.at <= ctx.now).pop() ?? w.days[0], days = w.days.filter(d => d.at > today.at + (late ? 86400000 : 0)), n = Math.min(days.length, xl ? 5 : 3);
     const row = (d, i) => HStack({ spacing: 8, height: xl ? 44 : 32, maxWidth: "infinity" }, t(d.at - today.at < 1.5 * 86400000 ? "Yarın" : formatOf(TR, { weekday: "short", timeZone: w.zone ?? ctx.timeZone }).format(new Date(d.at + 43200000)), 15, "semibold", { width: 48, frameAlign: "leading" }),
       ZStack({ width: 26 }, skyOf(d.code, true)), second(num(d.lo) + " / " + num(d.hi), 15, { ...digits, width: 72, frameAlign: "leading" }), wear(d.feel)[2] === short ? second(late ? "Yarınki gibi" : "Bugünkü gibi", 15, { ...LEFT, frameAlign: "trailing", textAlign: "trailing" }) : t(wear(d.feel)[2], 15, "semibold", { ...LEFT, frameAlign: "trailing", textAlign: "trailing" }),
       Icon(white(d.code) ? "snowflake" : "umbrella", { font: 17, color: SUN, width: 20, hidden: !(d.rain >= 40 || wet(d.code) || white(d.code)), label: white(d.code) ? "Bot" : "Şemsiye" }));
     const rule = Rectangle({ fill: "#FFFFFF1A", height: 1, margin: { vertical: xl ? 12 : 8 } });
     return VStack({ ...base, align: "leading", spacing: 0 },
-      HStack({ align: "top", ...LEFT }, now, Spacer({ minLength: 0 }), VStack({ align: "trailing", spacing: 4 }, again, second(feltLine, 15))), Spacer({ minLength: 0 }),
-      outfit(20, 2), chips ? Spacer({ height: 8 }) : null, chips, Spacer({ minLength: 16 }), strip, rule,
+      HStack({ align: "top", ...LEFT }, now, Spacer({ minLength: 0 }), again), Spacer({ minLength: 0 }),
+      HStack({ ...LEFT }, kit(5), Spacer({ minLength: 8 }), second(feltLine, 15)), Spacer({ minLength: 12 }), outfit(20, 2), chips ? Spacer({ height: 8 }) : null, chips, xl ? Spacer({ minLength: 16 }) : null, xl ? strip : null, rule,
       List({ id: "gunler", spacing: 0, margin: { bottom: -8 } }, days.slice(0, n).map(row)));
   },
 };
